@@ -204,17 +204,30 @@ function getGcpRegion(req, body) {
   ).trim();
 }
 
-function getGcloudToken(req, body) {
+async function getGcloudToken(req, body) {
   const provided = (
     req?.headers?.['x-gcp-access-token'] ||
     body?.gcpAccessToken ||
     ''
   ).trim();
   if (provided) return provided;
-  return execFileSync('gcloud', ['auth', 'print-access-token'], {
-    encoding: 'utf8',
-    timeout: 8000,
-  }).trim();
+  try {
+    return execFileSync('gcloud', ['auth', 'print-access-token'], {
+      encoding: 'utf8',
+      timeout: 8000,
+    }).trim();
+  } catch {
+    // Cloud Run / GCE Metadata Server fallback (Application Default Credentials)
+    const metaResp = await fetch(
+      'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token',
+      { headers: { 'Metadata-Flavor': 'Google' } }
+    );
+    if (!metaResp.ok) {
+      throw new Error('Could not obtain GCP access token via header, local gcloud, or Cloud Run metadata server.');
+    }
+    const metaJson = await metaResp.json();
+    return metaJson.access_token;
+  }
 }
 
 const SUB_BRAND_GUIDELINES = {
@@ -252,6 +265,8 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, {
       ok: true,
       hasEnvKey: Boolean(process.env.GEMINI_API_KEY),
+      defaultGcpProject: process.env.GOOGLE_CLOUD_PROJECT || '',
+      defaultGcpRegion: process.env.GOOGLE_CLOUD_REGION || 'europe-west2',
       serverTime: new Date().toISOString(),
       recommendedModels: {
         promptDirector: 'gemini-2.5-flash',
@@ -361,7 +376,7 @@ Return STRICT JSON only (no markdown fences) matching this exact schema:
           ? `https://${gcpRegion}-aiplatform.googleapis.com/v1/projects/${gcpProject}/locations/${gcpRegion}/publishers/google/models/${modelId}:generateContent`
           : `${GEMINI_BASE}/models/${modelId}:generateContent`;
         const headers = gcpProject
-          ? { 'Content-Type': 'application/json', Authorization: `Bearer ${getGcloudToken(req, body)}` }
+          ? { 'Content-Type': 'application/json', Authorization: `Bearer ${await getGcloudToken(req, body)}` }
           : { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey };
 
         const resp = await fetch(endpoint, {
@@ -514,7 +529,7 @@ Return STRICT JSON only (no markdown fences) with this exact schema:
           ? `https://${gcpRegion}-aiplatform.googleapis.com/v1/projects/${gcpProject}/locations/${gcpRegion}/publishers/google/models/${modelId}:generateContent`
           : `${GEMINI_BASE}/models/${modelId}:generateContent`;
         const headers = gcpProject
-          ? { 'Content-Type': 'application/json', Authorization: `Bearer ${getGcloudToken(req, body)}` }
+          ? { 'Content-Type': 'application/json', Authorization: `Bearer ${await getGcloudToken(req, body)}` }
           : { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey };
 
         const resp = await fetch(endpoint, {
@@ -607,7 +622,7 @@ Return STRICT JSON only (no markdown fences) with this exact schema:
           ? `https://${gcpRegion}-aiplatform.googleapis.com/v1/projects/${gcpProject}/locations/${gcpRegion}/publishers/google/models/${candidate}:generateContent`
           : `${GEMINI_BASE}/models/${candidate}:generateContent`;
         const headers = gcpProject
-          ? { 'Content-Type': 'application/json', Authorization: `Bearer ${getGcloudToken(req, body)}` }
+          ? { 'Content-Type': 'application/json', Authorization: `Bearer ${await getGcloudToken(req, body)}` }
           : { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey };
 
         const resp = await fetch(endpoint, {
@@ -724,7 +739,7 @@ Return STRICT JSON only (no markdown fences) with this exact schema:
 
     // Vertex AI (Argolis GCP Project) Path — Gemini Omni via Global Interactions API
     if (gcpProject) {
-      const token = getGcloudToken(req, body);
+      const token = await getGcloudToken(req, body);
       const cleanModel = (model || 'gemini-omni-1.2-flash').replace(/^google\//, '').replace(/^models\//, '');
       const omniModels = [
         cleanModel.includes('omni') ? cleanModel : 'gemini-omni-1.2-flash',
@@ -962,7 +977,7 @@ Return STRICT JSON only (no markdown fences) with this exact schema:
     try {
       // Vertex AI Gemini Omni Interactions polling
       if (gcpProject && (apiType === 'vertex-interactions' || operationName.startsWith('interactions/'))) {
-        const token = getGcloudToken(req, body);
+        const token = await getGcloudToken(req, body);
         const interactionId = operationName.replace(/^interactions\//, '');
         const pollUrl = `https://aiplatform.googleapis.com/v1beta1/projects/${gcpProject}/locations/global/interactions/${interactionId}`;
         const resp = await fetch(pollUrl, {
@@ -1133,7 +1148,7 @@ Return STRICT JSON only (no markdown fences) with this exact schema:
           ? `https://aiplatform.googleapis.com/v1/projects/${gcpProject}/locations/global/publishers/google/models/${candidate}:generateContent`
           : `${GEMINI_BASE}/models/${candidate}:generateContent`;
         const headers = gcpProject
-          ? { 'Content-Type': 'application/json', Authorization: `Bearer ${getGcloudToken(req, body)}` }
+          ? { 'Content-Type': 'application/json', Authorization: `Bearer ${await getGcloudToken(req, body)}` }
           : { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey };
 
         const resp = await fetch(endpoint, {
@@ -1359,7 +1374,7 @@ Return STRICT JSON only (no markdown fences):
           for (const ep of endpoints) {
             try {
               const hdrs = gcpProject
-                ? { 'Content-Type': 'application/json', Authorization: `Bearer ${getGcloudToken(req, body)}` }
+                ? { 'Content-Type': 'application/json', Authorization: `Bearer ${await getGcloudToken(req, body)}` }
                 : { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey };
               const r = await fetch(ep, {
                 method: 'POST',
@@ -1573,7 +1588,7 @@ Output a single crisp, photorealistic editorial photograph of Image 1 with ONLY 
           ? `https://aiplatform.googleapis.com/v1/projects/${gcpProject}/locations/global/publishers/google/models/${candidate}:generateContent`
           : `${GEMINI_BASE}/models/${candidate}:generateContent`;
         const headers = gcpProject
-          ? { 'Content-Type': 'application/json', Authorization: `Bearer ${getGcloudToken(req, body)}` }
+          ? { 'Content-Type': 'application/json', Authorization: `Bearer ${await getGcloudToken(req, body)}` }
           : { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey };
 
         const resp = await fetch(endpoint, {
@@ -1675,7 +1690,7 @@ Return STRICT JSON only (no markdown fences):
       for (const vEndpoint of endpointsToTry) {
         try {
           const vHeaders = gcpProject
-            ? { 'Content-Type': 'application/json', Authorization: `Bearer ${getGcloudToken(req, body)}` }
+            ? { 'Content-Type': 'application/json', Authorization: `Bearer ${await getGcloudToken(req, body)}` }
             : { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey };
 
           const vResp = await fetch(vEndpoint, {

@@ -224,6 +224,12 @@ function App() {
       .then((r) => r.json())
       .then((d) => {
         if (d.hasEnvKey) setServerHasEnvKey(true);
+        if (d.defaultGcpProject && !sessionStorage.getItem('ms_gcp_project')) {
+          setGcpProject(d.defaultGcpProject);
+        }
+        if (d.defaultGcpRegion && !sessionStorage.getItem('ms_gcp_region')) {
+          setGcpRegion(d.defaultGcpRegion);
+        }
       })
       .catch(() => {});
     fetch('/api/policies')

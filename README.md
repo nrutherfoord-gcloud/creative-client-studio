@@ -6,6 +6,18 @@ A zero-dependency Node.js + React enterprise creative content studio concept dem
 
 ---
 
+## Run on Cloudtop Using Jetski (Copy-Paste Prompt)
+
+Any Googler with access to this repository can spin up the app on their Cloudtop by pasting this prompt directly into **Jetski**:
+
+```text
+Clone https://github.com/nrutherfoord-gcloud/creative-client-studio.git into ~/Dev/creative-client-studio (outside CitC), verify Node 20+ and ffmpeg are installed, start the server in the background on port 3084 (node server.mjs), verify http://127.0.0.1:3084/api/health returns 200 OK, and bookmark the live Cloudtop URL http://<my-cloudtop-hostname>:3084 for me to open in my browser.
+```
+
+Once running, open the Cloudtop proxy URL (`http://<your-hostname>:3084`) from your laptop browser and connect your **Argolis GCP Project** in the top-right header.
+
+---
+
 ## Key Capabilities
 
 1. **Flow Studio (`gemini-omni-1.2-flash` + `gemini-3.1-flash-image`)**
@@ -14,11 +26,11 @@ A zero-dependency Node.js + React enterprise creative content studio concept dem
    - **Sequenced Reel Builder & Server-Side MP4 Stitcher (`POST /api/stitch-reel`)**: Reorder scenes, preview sequences, and stitch mixed MP4 clips + stills into a single downloadable H.264 `.mp4` via `ffmpeg`.
 2. **Image Product Studio (Shoppable Room Staging & Hotspots)**
    - Upload any room photo, inspect 10 isolated white-background room accessories in a full-size zoom lightbox, and choose **Auto-Stage** or **Pin-to-Place** (direct drag-and-drop color-coded markers).
-   - **Visual Placement Guide Grounding**: Backend renders color-coded target boxes onto a temporary guide image via `ffmpeg` to prevent spatial drift and furniture hallucination.
+   - **Visual Placement Guide Grounding**: Backend renders color-coded target boxes onto a temporary guide image via `ffmpeg` to minimize spatial drift and prevent furniture hallucination.
    - **Two-Stage Governance & Anti-Hallucination QA**:
      - `POST /api/preflight-stage`: Privacy/PII check, brand safety, policy keywords, pin overlap, and physical surface feasibility.
-     - `POST /api/stage-room`: Stages accessories while locking existing furniture, detects `box_2d` coordinates, computes target-vs-detected drift, and scores Room Preservation, Product Fidelity, and Spatial Accuracy.
-   - Live **Spatial Telemetry & Hotspots** panel with real-time cursor `X/Y (%)` & pixel readout, drag-to-move pins, and M&S.com / Adobe AEM JSON export.
+     - `POST /api/stage-room`: Stages accessories while preserving existing furniture, detects `box_2d` coordinates, computes target-vs-detected drift, and scores Room Preservation, Product Fidelity, and Spatial Accuracy.
+   - Unified **Spatial Telemetry & Hotspots** side panel with live cursor `X/Y (%)` & pixel readout, drag-to-move/remove pins, and M&S.com / Adobe AEM JSON export.
 3. **Sparks CRM & Cohort Targeting**
    - Pre-built loyalty segments that auto-load cohort-specific aspect ratios, guardrails, and multi-scene storyboards directly into Flow Studio.
 4. **Editable Governance & Gemini Governance Architect (`POST /api/draft-governance-rule`)**
@@ -28,44 +40,69 @@ A zero-dependency Node.js + React enterprise creative content studio concept dem
 
 ---
 
-## Quick Start (Local)
+## Manual Setup (Cloudtop / Local)
 
 ### Prerequisites
-- **Node.js 20+** (zero `npm install` dependencies required)
-- **ffmpeg / ffprobe** (for reel stitching, MP4 thumbnail extraction, and visual placement guides)
-- **Google Cloud Vertex AI project** (e.g. Argolis) with Vertex AI API enabled, **or** a Gemini API key
+- **Node.js 20+** (zero `npm install` packages required)
+- **ffmpeg & ffprobe** (for reel stitching, MP4 thumbnail extraction, and visual placement guides)
+- A **Google Cloud project** (e.g. Argolis) with the **Vertex AI API** (`aiplatform.googleapis.com`) enabled
 
-### Run Locally
+### Clone & Start
 ```bash
+git clone https://github.com/nrutherfoord-gcloud/creative-client-studio.git ~/Dev/creative-client-studio
+cd ~/Dev/creative-client-studio
 cp .env.example .env
 npm start
-# Opens on http://localhost:3084
 ```
+
+* **Local machine:** `http://localhost:3084`
+* **Cloudtop (accessed from laptop):** `http://$(hostname):3084`
 
 ### Connecting Live Vertex AI / Gemini Models
 Click **Demo Mode • Connect API Key** in the top-right header:
-- **Option A (Vertex AI / Argolis — Recommended):** Enter your GCP Project ID, select region (default `europe-west2`; Gemini Omni & Gemini Image use `global`), and paste an OAuth token from `gcloud auth print-access-token` (or leave blank if `gcloud` is authenticated locally).
-- **Option B (Gemini API Key):** Paste an AI Studio key and click **Verify & Discover**.
+* **Option A — Vertex AI / Argolis (Recommended):**
+  1. Enter your **GCP Project ID** (e.g. your Argolis demo project).
+  2. Choose a region (default `europe-west2`; note that `gemini-omni-1.2-flash` and `gemini-3.1-flash-image` automatically target Vertex AI’s `global` endpoint).
+  3. Paste an OAuth 2 access token from `gcloud auth print-access-token` (valid ~60 mins), **or** leave the token blank if `gcloud auth login` is active on your Cloudtop for that Argolis project.
+* **Option B — Gemini API Key:** Paste a billing-enabled Google AI Studio key and click **Verify & Discover**.
 
 ---
 
 ## Deploy to Google Cloud Run
 
+The included `Dockerfile` packages Node 22 + `ffmpeg` and automatically uses the **Cloud Run Metadata Server (ADC)** for Vertex AI authentication—no manual OAuth tokens or `gcloud` CLI required inside the container.
+
+### 1. Enable Required APIs
 ```bash
-gcloud run deploy ms-flow-creative-studio \
+export PROJECT_ID="your-argolis-project-id"
+gcloud config set project "$PROJECT_ID"
+gcloud services enable aiplatform.googleapis.com run.googleapis.com cloudbuild.googleapis.com
+```
+
+### 2. Deploy from Source
+```bash
+gcloud run deploy creative-client-studio \
   --source . \
   --region europe-west2 \
+  --set-env-vars "GOOGLE_CLOUD_PROJECT=${PROJECT_ID},GOOGLE_CLOUD_REGION=europe-west2" \
   --allow-unauthenticated
 ```
 
-*(Ensure the Cloud Run service account has `roles/aiplatform.user` if using ADC without manual OAuth tokens.)*
+### 3. Grant Vertex AI Access to the Cloud Run Service Account
+Ensure the Cloud Run runtime service account (by default `<PROJECT_NUMBER>-compute@developer.gserviceaccount.com`) has `roles/aiplatform.user`:
+```bash
+PROJECT_NUMBER=$(gcloud projects describe "$PROJECT_ID" --format="value(projectNumber)")
+gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+  --member="serviceAccount:${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" \
+  --role="roles/aiplatform.user"
+```
 
 ---
 
 ## Project Structure
 
 ```text
-├── server.mjs           # Zero-dependency Node.js HTTP server, Vertex/Gemini proxy, ffmpeg stitcher & visual guide builder
+├── server.mjs           # Zero-dependency Node.js HTTP server, Vertex/Gemini proxy, Cloud Run ADC fallback, ffmpeg stitcher & visual guide builder
 ├── package.json         # Scripts & Node engine metadata
 ├── Dockerfile           # Cloud Run container (Node 22 + ffmpeg)
 ├── .env.example         # Environment variable template
@@ -73,7 +110,7 @@ gcloud run deploy ms-flow-creative-studio \
 └── public/
     ├── index.html       # Entry shell (Tailwind CDN, React 18, Lucide, Google Fonts)
     ├── styles.css       # M&S editorial typography & micro-interaction styles
-    ├── data.js          # Synthetic demo dataset, Sparks cohorts, accessory catalog & policies
+    ├── data.js          # Synthetic demo dataset, Sparks cohorts, 10 room accessories & policies
     ├── app.jsx          # Full React SPA (6 workspace tabs + modals)
-    └── assets/          # Editorial campaign photography & 10 white-background accessory packshots
+    └── assets/          # 6 editorial campaign photos & 10 isolated white-background accessory packshots
 ```
