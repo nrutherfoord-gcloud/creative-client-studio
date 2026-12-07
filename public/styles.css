@@ -1,0 +1,104 @@
+:root {
+  --ms-black: #111111;
+  --ms-green: #004C3F;
+  --ms-green-dark: #00382E;
+  --ms-stone: #F7F6F3;
+  --ms-border: #E4E1DA;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  background-color: #ffffff;
+  color: var(--ms-black);
+  overflow-x: hidden;
+}
+
+.ms-wordmark {
+  font-family: 'Inter', sans-serif;
+  letter-spacing: 0.14em;
+  font-weight: 600;
+}
+
+.ms-est {
+  font-family: 'Inter', sans-serif;
+  letter-spacing: 0.24em;
+  font-size: 9px;
+}
+
+.editorial-heading {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+  letter-spacing: -0.01em;
+}
+
+/* Subtle Ken Burns motion for Demo Video playback */
+@keyframes kenBurns {
+  0% {
+    transform: scale(1.0) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.07) translate3d(-1.2%, -0.8%, 0);
+  }
+  100% {
+    transform: scale(1.0) translate3d(0, 0, 0);
+  }
+}
+
+.animate-ken-burns {
+  animation: kenBurns 14s ease-in-out infinite;
+}
+
+/* Fine editorial scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #d5d1c8;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #a9a49a;
+}
+
+/* Filmstrip perforations subtle motif */
+.timeline-track {
+  background-image: linear-gradient(to right, rgba(17, 17, 17, 0.04) 1px, transparent 1px);
+  background-size: 48px 100%;
+}
+
+/* Clean toggle switch */
+.ms-toggle {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  border-radius: 9999px;
+  transition: background-color 0.2s ease;
+  cursor: pointer;
+}
+.ms-toggle::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: white;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.18);
+  transition: transform 0.2s ease;
+}
+.ms-toggle[data-checked="true"] {
+  background-color: #004C3F;
+}
+.ms-toggle[data-checked="true"]::after {
+  transform: translateX(16px);
+}
+.ms-toggle[data-checked="false"] {
+  background-color: #d6d3cb;
+}

@@ -1,0 +1,15 @@
+# Runtime generated media & local state
+public/generated/
+audit-log.json
+policies.json
+
+# Environment & secrets
+.env
+.env.local
+*.key
+*.pem
+
+# OS & editor files
+.DS_Store
+node_modules/
+*.log
