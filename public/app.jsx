@@ -1621,7 +1621,7 @@ function App() {
                   Creative Studio
                 </div>
                 <div className="text-[11px] text-ms-slate flex items-center gap-1.5">
-                  <span>Powered by Google Flow Enterprise</span>
+                  <span>Powered by Google Cloud Vertex AI • Gemini Omni &amp; Nano Banana 3</span>
                   <span className="text-ms-border">•</span>
                   <span className="text-ms-green font-medium">europe-west2</span>
                 </div>
@@ -1632,7 +1632,7 @@ function App() {
           {/* Primary Navigation */}
           <nav className="hidden lg:flex items-center gap-1">
             {[
-              { id: 'studio', label: 'Flow Studio', icon: 'clapperboard' },
+              { id: 'studio', label: 'Video Studio', icon: 'clapperboard' },
               { id: 'product-studio', label: 'Image Product Studio', icon: 'scan-search' },
               { id: 'audiences', label: 'Sparks CRM', icon: 'target' },
               { id: 'campaigns', label: 'Library', icon: 'layout-grid' },
@@ -1742,7 +1742,7 @@ function App() {
               {/* Flow Generation Mode */}
               <div>
                 <label className="block text-[10.5px] font-semibold uppercase tracking-[0.14em] text-ms-slate mb-2">
-                  Google Flow Creation Mode
+                  Vertex AI Creation Mode
                 </label>
                 <div className="grid grid-cols-2 gap-1.5">
                   {[
@@ -2071,7 +2071,7 @@ function App() {
                     {isGenerating && (
                       <div className="absolute inset-0 bg-ms-black/80 backdrop-blur-sm flex flex-col items-center justify-center text-white p-6 text-center">
                         <div className="w-10 h-10 border-2 border-white/25 border-t-white rounded-full animate-spin mb-4" />
-                        <div className="editorial-heading text-2xl mb-1">Rendering in Google Flow</div>
+                        <div className="editorial-heading text-2xl mb-1">Rendering on Vertex AI</div>
                         <div className="text-[12.5px] font-mono text-white/80 max-w-md">{genProgress}</div>
                       </div>
                     )}
@@ -2083,7 +2083,7 @@ function App() {
                   <div className="mt-4 mx-auto w-full max-w-4xl bg-ms-black text-white p-4 border border-ms-charcoal">
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-[11px] font-mono uppercase tracking-wider text-emerald-300">
-                        Google Flow / Vertex AI Wire Payload Inspector
+                        Vertex AI / Gemini Wire Payload Inspector
                       </span>
                       <span className="text-[10.5px] font-mono text-white/60">
                         Tenant: ms-uk-flow-prod-01 • Zero-Data-Retention
@@ -2164,7 +2164,7 @@ function App() {
                       className="flex-1 px-4 py-2.5 bg-ms-green hover:bg-ms-greenDark text-white text-[12.5px] font-medium transition-colors flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       <Icon name={genMode === 'image' ? 'image' : 'film'} className="w-4 h-4" />
-                      <span>{isGenerating ? 'Rendering...' : genMode === 'image' ? 'Generate Still' : 'Generate in Flow'}</span>
+                      <span>{isGenerating ? 'Rendering...' : genMode === 'image' ? 'Generate Still' : 'Generate Video'}</span>
                     </button>
                     <button
                       onClick={addCurrentToStoryboard}
@@ -3809,7 +3809,7 @@ function App() {
                         className="px-4 py-2 bg-ms-green hover:bg-ms-greenDark text-white text-[12px] font-medium flex items-center gap-2 transition-colors shrink-0"
                       >
                         <Icon name="clapperboard" className="w-3.5 h-3.5" />
-                        <span>Launch Cohort Reel in Flow Studio</span>
+                        <span>Launch Cohort Reel in Video Studio</span>
                       </button>
                     </div>
                   </article>
@@ -3919,7 +3919,7 @@ function App() {
                           }}
                           className="flex-1 py-2 border border-ms-black bg-white hover:bg-ms-black hover:text-white text-[12px] font-medium transition-colors"
                         >
-                          Open in Flow Studio
+                          Open in Video Studio
                         </button>
                         <button
                           onClick={() => {
@@ -4196,7 +4196,7 @@ function App() {
             {/* Flow Enterprise Architecture Strip */}
             <div className="bg-ms-stone border border-ms-border p-6">
               <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ms-slate mb-4">
-                Google Flow Enterprise Reference Architecture (M&amp;S Tenant Isolation)
+                Google Cloud Vertex AI Reference Architecture (M&amp;S Tenant Isolation)
               </div>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                 {[
@@ -4412,7 +4412,7 @@ function App() {
             <div className="flex items-start justify-between">
               <div>
                 <div className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-ms-green">
-                  Google Flow / Gemini API Connection
+                  Google Cloud Vertex AI / Gemini Connection
                 </div>
                 <h2 className="editorial-heading text-3xl font-medium text-ms-black mt-0.5">
                   Configure Live Model Endpoints
@@ -4424,7 +4424,7 @@ function App() {
             </div>
 
             <p className="text-[12.5px] text-ms-slate leading-relaxed">
-              Google Flow Enterprise (<span className="font-mono text-ms-black">flow.cloud.google.com</span>) runs on Vertex AI Veo &amp; Gemini models. Paste a Google AI Studio / Gemini API key below to enable live Veo video rendering, Gemini Image synthesis, and live M&amp;S Brand Director prompt rewriting. Your key stays in browser session memory and proxies through this local Node server.
+              This portal calls the same underlying Google Cloud Vertex AI models that power Google Flow Enterprise (<span className="font-mono text-ms-black">gemini-omni-1.2-flash</span> for video, <span className="font-mono text-ms-black">gemini-nano-banana-3</span> for image editing &amp; staging, and <span className="font-mono text-ms-black">gemini-3.5-flash</span> for governance QA). Connect your Argolis GCP Project or Gemini API key below—credentials stay in browser session memory and proxy through this local Node server.
             </p>
 
             <div className="space-y-3">

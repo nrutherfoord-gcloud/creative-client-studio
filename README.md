@@ -1,6 +1,8 @@
-# M&S Creative Studio — Powered by Google Flow Enterprise
+# M&S Creative Studio — Powered by Google Cloud Vertex AI
 
-A zero-dependency Node.js + React enterprise creative content studio concept demonstrating **Google Flow Enterprise**, **Gemini Omni 1.2 Flash** (Global Interactions API), **Gemini Image Generation**, **Gemini Vision (`box_2d`) Shoppable Room Staging**, **Sparks CRM Cohort Targeting**, and **Enterprise Brand Governance**.
+A zero-dependency Node.js + React enterprise creative content studio concept built directly on **Google Cloud Vertex AI** using the **same underlying model stack that powers Google Flow Enterprise**: **Gemini Omni 1.2 Flash** (Global Interactions API), **Gemini Nano Banana 3** (Global binary mask editing, object removal, HEX recolor, RGBA cutouts & 2K/4K upsampling), and **Gemini 3.5 Flash** (Brand Director, Governance Architect & `box_2d` QA).
+
+> **Architecture Note (Buy vs. Build):** Google Flow Enterprise (`flow.cloud.google.com`) is a turnkey Google-managed creative application rather than a public developer API. This portal demonstrates the **"Build" pattern**: an M&S-branded custom creative studio built directly on Google Cloud Vertex AI using the exact same foundation models—adding bespoke Sparks CRM cohort targeting, UK ASA/Plan A governance pre-checks, and shoppable M&S.com hotspot publishing.
 
 > **Demo Disclaimer:** All customer figures, Sparks cohort metrics, campaign IDs, audit entries, and user personas included in `public/data.js` and `server.mjs` are synthetic demo data created for concept demonstration purposes only.
 

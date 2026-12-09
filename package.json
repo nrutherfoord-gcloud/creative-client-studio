@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Retail Enterprise Creative Content Studio powered by Google Flow (Gemini Omni 1.2 Flash, Gemini Image, Gemini Governance Architect & Shoppable Room Staging).",
+  "description": "Retail Enterprise Creative Content Studio powered by Google Cloud Vertex AI (Gemini Omni 1.2 Flash, Gemini Nano Banana 3, Governance Architect & Shoppable Room Staging).",
   "scripts": {
     "start": "node server.mjs",
     "check": "node --check server.mjs"

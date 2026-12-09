@@ -340,7 +340,7 @@ async function handleApi(req, res, url) {
     }
 
     const sysPrompt = `You are the Chief Brand Governance, Legal & AI Compliance Architect for Marks & Spencer (M&S, UK Retailer, Est. 1884).
-Your job is to take a rough governance idea or existing policy and flesh it out into an enterprise-grade, enforceable AI content generation guardrail for Google Flow Enterprise.
+Your job is to take a rough governance idea or existing policy and flesh it out into an enterprise-grade, enforceable AI content generation guardrail for Marks & Spencer's Vertex AI Creative Studio.
 Consider UK retail regulations (UK ASA CAP/BCAP Code, HFSS rules, CMA Green Claims Code, GDPR/UK Data Protection, Talent & IP Rights, M&S Plan A sustainability standards, and M&S brand tone).
 
 Return STRICT JSON only (no markdown fences) matching this exact schema:
@@ -502,7 +502,7 @@ Visual Direction: ${guide.visual}
 Compliance Rules: ${guide.compliance}${cohortBlock}${activePolicyBlock}
 Target Format: ${mode.toUpperCase()} (${aspectRatio}), Camera: ${camera}, Lighting: ${lighting}.
 
-Rewrite the user's rough creative brief into a studio-grade Google Flow / Veo / Gemini Image production prompt, and evaluate brand/legal compliance.
+Rewrite the user's rough creative brief into a studio-grade Vertex AI (Gemini Omni / Nano Banana 3) production prompt, and evaluate brand/legal compliance.
 Return STRICT JSON only (no markdown fences) with this exact schema:
 {
   "enhancedPrompt": "cinematic, highly detailed, M&S brand-aligned prompt ready for Veo or Gemini Image",
@@ -2289,5 +2289,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`M&S Creative Studio (Powered by Google Flow) running at http://0.0.0.0:${PORT}`);
+  console.log(`M&S Creative Studio (Powered by Google Cloud Vertex AI) running at http://0.0.0.0:${PORT}`);
 });
