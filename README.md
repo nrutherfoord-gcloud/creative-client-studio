@@ -20,14 +20,17 @@ Once running, open the Cloudtop proxy URL (`http://<your-hostname>:3084`) from y
 
 ## Key Capabilities
 
-1. **Flow Studio (`gemini-omni-1.2-flash` + `gemini-3.1-flash-image`)**
+1. **Flow Studio (`gemini-omni-1.2-flash` + `gemini-nano-banana-3`)**
    - Sub-brand creative DNA switching (*M&S Food*, *Autograph*, *Per Una*, *Goodmove*, *M&S Home*).
    - **M&S Brand Director (`POST /api/enhance-prompt`)**: Rewrites creative briefs with brand tone, cinematography, active governance policies, and Sparks CRM cohort context.
    - **Sequenced Reel Builder & Server-Side MP4 Stitcher (`POST /api/stitch-reel`)**: Reorder scenes, preview sequences, and stitch mixed MP4 clips + stills into a single downloadable H.264 `.mp4` via `ffmpeg`.
-2. **Image Product Studio (Shoppable Room Staging & Hotspots)**
+2. **Image Product Studio — Powered by Gemini Nano Banana 3 (`gemini-nano-banana-3`)**
    - Upload any room photo, inspect 10 isolated white-background room accessories in a full-size zoom lightbox, and choose **Auto-Stage** or **Pin-to-Place** (direct drag-and-drop color-coded markers).
-   - **Visual Placement Guide Grounding**: Backend renders color-coded target boxes onto a temporary guide image via `ffmpeg` to minimize spatial drift and prevent furniture hallucination.
-   - **Two-Stage Governance & Anti-Hallucination QA**:
+   - **NB3 Binary Mask Pixel-Lock (`BASE_IMAGE` + `MASK`):** Generates an exact `W × H` binary PNG mask around your dragged pins (or switches to colored Visual Placement Guide boxes with `HIGH` thinking) so untouched room furniture, walls, and lighting stay mathematically locked.
+   - **Interactive Binary Mask Object Removal (`POST /api/nb3-edit`, `operation: "remove"`):** Paint directly over clutter, cables, or unwanted items on an HTML5 canvas to erase and seamlessly reconstruct the hidden surface underneath.
+   - **Brand HEX Recolor (`operation: "recolor"`):** Recolor masked or named regions to exact M&S Brand HEX swatches (`#004C3F` Hero Green, `#C9B39B` Autograph Camel, `#7A3B2E` Per Una Burgundy, etc.) while preserving texture and shadows.
+   - **Built-In RGBA Transparent Cutouts & Direct 2K/4K Upsampling (`operation: "cutout"` / `"upscale"`):** Extract alpha-transparent PNGs (`background: "TRANSPARENT"`) and run non-generative direct upsampling (`task: "UPSCALE"`), with multi-turn **Undo Edit** history.
+   - **Two-Stage Governance & Anti-Hallucination QA:**
      - `POST /api/preflight-stage`: Privacy/PII check, brand safety, policy keywords, pin overlap, and physical surface feasibility.
      - `POST /api/stage-room`: Stages accessories while preserving existing furniture, detects `box_2d` coordinates, computes target-vs-detected drift, and scores Room Preservation, Product Fidelity, and Spatial Accuracy.
    - Unified **Spatial Telemetry & Hotspots** side panel with live cursor `X/Y (%)` & pixel readout, drag-to-move/remove pins, and M&S.com / Adobe AEM JSON export.

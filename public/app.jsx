@@ -98,7 +98,7 @@ function App() {
   const [showApiModal, setShowApiModal] = useState(false);
   const [discoveredModels, setDiscoveredModels] = useState(null);
   const [discovering, setDiscovering] = useState(false);
-  const [selectedImageModel, setSelectedImageModel] = useState('gemini-3.1-flash-image');
+  const [selectedImageModel, setSelectedImageModel] = useState('gemini-nano-banana-3');
   const [selectedVideoModel, setSelectedVideoModel] = useState('gemini-omni-1.2-flash');
   const [selectedDirectorModel, setSelectedDirectorModel] = useState('gemini-3.5-flash');
 
@@ -178,10 +178,21 @@ function App() {
   const [isRunningPreFlight, setIsRunningPreFlight] = useState(false);
   const [stagePreFlight, setStagePreFlight] = useState(null);
   const [stagingAudit, setStagingAudit] = useState(null);
+  const [nb3Tool, setNb3Tool] = useState('stage'); // 'stage' | 'erase' | 'recolor' | 'finish'
+  const [strictMaskLock, setStrictMaskLock] = useState(true);
+  const [editHistory, setEditHistory] = useState([]);
+  const [brushSize, setBrushSize] = useState(36);
+  const [isPaintingMask, setIsPaintingMask] = useState(false);
+  const [hasPaintedMask, setHasPaintedMask] = useState(false);
+  const [nb3EditNote, setNb3EditNote] = useState('');
+  const [nb3RecolorHex, setNb3RecolorHex] = useState('#004C3F');
+  const [nb3CutoutUrl, setNb3CutoutUrl] = useState(null);
+  const [isRunningNb3, setIsRunningNb3] = useState(false);
+  const maskCanvasRef = useRef(null);
   const [isGeneratingPackshots, setIsGeneratingPackshots] = useState(false);
   const [packshotProgress, setPackshotProgress] = useState('');
   const [stagingError, setStagingError] = useState('');
-  const [stagingModelUsed, setStagingModelUsed] = useState('gemini-3.1-flash-image (Demo Staged)');
+  const [stagingModelUsed, setStagingModelUsed] = useState('gemini-nano-banana-3 (Demo Staged)');
   const [bagCount, setBagCount] = useState(0);
   const [showShoppableJson, setShowShoppableJson] = useState(false);
 
@@ -1351,11 +1362,11 @@ function App() {
       setStagedRoomUrl(roomImage.url);
       setRoomHotspots(mapped);
       setPinnedHotspotId(mapped[0]?.productId || null);
-      setStagingModelUsed('gemini-3.1-flash-image (Demo Preview)');
+      setStagingModelUsed('gemini-nano-banana-3 (Demo Preview)');
       logAudit({
         action: 'SHOPPABLE_ROOM_STAGED',
         resource: `Image Product Studio • ${chosen.length} SKUs staged in ${roomImage.name}`,
-        model: 'gemini-3.1-flash-image (Demo)',
+        model: 'gemini-nano-banana-3 (Demo)',
         governance: `${mapped.length} Shoppable Hotspots Mapped`,
         status: 'SUCCESS',
       });
@@ -1369,9 +1380,10 @@ function App() {
         method: 'POST',
         headers: authHeaders(),
         body: JSON.stringify({
-          roomImage,
+          roomImage: { url: stagedRoomUrl, ...(stagedRoomUrl === roomImage.url ? roomImage : {}) },
           products: chosen,
           placementMode,
+          strictMaskLock,
           targetPins,
           styleNote: roomStyleNote,
           imageModel: selectedImageModel,
@@ -1380,12 +1392,13 @@ function App() {
       });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || 'Room staging failed');
+      setEditHistory((prev) => [...prev, stagedRoomUrl]);
       setStagedRoomUrl(data.imageUrl);
       setRoomHotspots(data.hotspots || []);
       setStagingAudit(data.audit || null);
       setPinnedHotspotId(data.hotspots?.[0]?.productId || null);
       setStagingModelUsed(
-        `${data.modelUsed}${data.usedVisualGuide ? ' (Visual Guide)' : ''} → ${data.detectionModelUsed ? `${data.detectionModelUsed} QA` : 'Detection Pending'}`
+        `${data.modelUsed}${data.usedBinaryMask ? ' (Binary Mask Lock)' : data.usedVisualGuide ? ' (Visual Guide)' : ''} → ${data.detectionModelUsed ? `${data.detectionModelUsed} QA` : 'Detection Pending'}`
       );
       if (data.detectionErrors?.length) {
         setStagingError(`Image staged, but object detection warning: ${data.detectionErrors[0]}`);
@@ -1462,6 +1475,129 @@ function App() {
     }
 
     showToast(`Pin set for "${prod?.name || 'Product'}" at (${x}%, ${y}%)`);
+  };
+
+  // Nano Banana 3 Interactive Mask Brush Helpers
+  const clearMaskCanvas = () => {
+    const canvas = maskCanvasRef.current;
+    if (canvas) {
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+    setHasPaintedMask(false);
+  };
+
+  const paintOnMask = (e) => {
+    const canvas = maskCanvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    const x = (e.clientX - rect.left) * scaleX;
+    const y = (e.clientY - rect.top) * scaleY;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = nb3Tool === 'erase' ? 'rgba(220, 38, 38, 0.55)' : 'rgba(0, 76, 63, 0.55)';
+    ctx.beginPath();
+    ctx.arc(x, y, (brushSize / 2) * scaleX, 0, Math.PI * 2);
+    ctx.fill();
+    setHasPaintedMask(true);
+  };
+
+  const exportBinaryMaskPngBase64 = () => {
+    const src = maskCanvasRef.current;
+    if (!src || !hasPaintedMask) return null;
+    // Build pure black (#000000) + pure white (#FFFFFF) binary PNG matching exact roomImgDims WxH
+    const out = document.createElement('canvas');
+    out.width = roomImgDims.w;
+    out.height = roomImgDims.h;
+    const octx = out.getContext('2d');
+    octx.fillStyle = '#000000';
+    octx.fillRect(0, 0, out.width, out.height);
+
+    const tmp = document.createElement('canvas');
+    tmp.width = roomImgDims.w;
+    tmp.height = roomImgDims.h;
+    const tctx = tmp.getContext('2d');
+    tctx.drawImage(src, 0, 0, out.width, out.height);
+    const imgData = tctx.getImageData(0, 0, out.width, out.height);
+    const outData = octx.getImageData(0, 0, out.width, out.height);
+    for (let i = 0; i < imgData.data.length; i += 4) {
+      if (imgData.data[i + 3] > 20) {
+        outData.data[i] = 255;
+        outData.data[i + 1] = 255;
+        outData.data[i + 2] = 255;
+        outData.data[i + 3] = 255;
+      }
+    }
+    octx.putImageData(outData, 0, 0);
+    return out.toDataURL('image/png').split(',')[1];
+  };
+
+  const handleNb3Edit = async (operation, extra = {}) => {
+    if (!isLiveMode) {
+      setShowApiModal(true);
+      showToast('Connect your Argolis Project + Token or Gemini API Key to run live Nano Banana 3 editing', 'warn');
+      return;
+    }
+    const maskBase64 = operation === 'remove' || operation === 'recolor' ? exportBinaryMaskPngBase64() : null;
+    if (operation === 'remove' && !maskBase64 && !nb3EditNote.trim()) {
+      setStagingError('Paint over the object(s) to remove on the room image, or describe what to remove.');
+      return;
+    }
+
+    setStagingError('');
+    setIsRunningNb3(true);
+    try {
+      const currentUrl = showOriginalRoom ? roomImage.url : stagedRoomUrl;
+      const basePayload =
+        currentUrl === roomImage.url && roomImage.base64
+          ? { base64: roomImage.base64, mimeType: roomImage.mimeType }
+          : { url: currentUrl };
+
+      const resp = await fetch('/api/nb3-edit', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          operation,
+          baseImage: basePayload,
+          maskBase64,
+          prompt: nb3EditNote,
+          targetHex: nb3RecolorHex,
+          targetSubject: nb3EditNote,
+          upscaleSize: extra.upscaleSize || '2K',
+          model: selectedImageModel,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || `Nano Banana 3 ${operation} failed`);
+
+      if (operation === 'cutout') {
+        setNb3CutoutUrl(data.imageUrl);
+        showToast('Transparent RGBA PNG cutout extracted with Nano Banana 3!');
+      } else {
+        setEditHistory((prev) => [...prev, stagedRoomUrl]);
+        setStagedRoomUrl(data.imageUrl);
+        setShowOriginalRoom(false);
+        clearMaskCanvas();
+        setStagingModelUsed(`${data.modelUsed} • ${data.description}`);
+        showToast(`${data.description} complete — ready for next step or staging!`);
+      }
+      refreshAuditLogs();
+    } catch (err) {
+      setStagingError(err.message);
+    } finally {
+      setIsRunningNb3(false);
+    }
+  };
+
+  const handleUndoRoomEdit = () => {
+    if (editHistory.length === 0) return;
+    const prevUrl = editHistory[editHistory.length - 1];
+    setEditHistory((prev) => prev.slice(0, -1));
+    setStagedRoomUrl(prevUrl);
+    setShowOriginalRoom(false);
+    clearMaskCanvas();
+    showToast('Stepped back to previous image edit');
   };
 
   const totalStoryboardSeconds = storyboard.reduce((acc, s) => acc + s.duration, 0);
@@ -2336,6 +2472,22 @@ function App() {
                     </div>
                   </button>
                 </div>
+                {/* Nano Banana 3 Binary Mask Pixel-Lock Toggle */}
+                {placementMode === 'pinned' && (
+                  <div className="mt-2 flex items-center justify-between bg-white border border-ms-border px-2.5 py-2">
+                    <div>
+                      <div className="text-[11px] font-medium text-ms-black">NB3 Binary Mask Pixel-Lock</div>
+                      <div className="text-[9.5px] text-ms-slate">Locks untouched room pixels via BASE_IMAGE + MASK</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setStrictMaskLock(!strictMaskLock)}
+                      data-checked={strictMaskLock}
+                      className="ms-toggle shrink-0"
+                      aria-label="Toggle Nano Banana 3 Binary Mask Pixel-Lock"
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Step 2: M&S Product Catalog Multi-Select */}
@@ -2557,6 +2709,254 @@ function App() {
                 </div>
               </div>
 
+              {/* Nano Banana 3 Power Tools Strip */}
+              <div className="px-6 py-2.5 bg-ms-stone/80 border-b border-ms-border flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-ms-green mr-1">
+                    Nano Banana 3 Tools:
+                  </span>
+                  {[
+                    { id: 'stage', label: 'Stage Accessories', icon: 'layers' },
+                    { id: 'erase', label: 'Erase Object (Mask)', icon: 'eraser' },
+                    { id: 'recolor', label: 'Brand HEX Recolor', icon: 'palette' },
+                    { id: 'finish', label: 'Cutout & 2K/4K Upscale', icon: 'maximize-2' },
+                  ].map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        setNb3Tool(t.id);
+                        clearMaskCanvas();
+                        setStagingError('');
+                      }}
+                      className={`px-3 py-1.5 text-[11.5px] font-medium border flex items-center gap-1.5 transition-colors ${
+                        nb3Tool === t.id
+                          ? 'bg-ms-green text-white border-ms-green'
+                          : 'bg-white text-ms-charcoal border-ms-border hover:border-ms-black'
+                      }`}
+                    >
+                      <Icon name={t.icon} className="w-3.5 h-3.5" />
+                      <span>{t.label}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {editHistory.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleUndoRoomEdit}
+                      className="px-2.5 py-1 text-[11px] font-medium border border-ms-border bg-white hover:border-ms-black text-ms-charcoal flex items-center gap-1"
+                    >
+                      <Icon name="undo-2" className="w-3.5 h-3.5" />
+                      <span>Undo Edit ({editHistory.length})</span>
+                    </button>
+                  )}
+                  <a
+                    href={stagedRoomUrl}
+                    download={`ms-nb3-room-${Date.now()}.png`}
+                    className="px-2.5 py-1 text-[11px] font-medium border border-ms-border bg-white hover:border-ms-black text-ms-charcoal flex items-center gap-1"
+                  >
+                    <Icon name="download" className="w-3.5 h-3.5" />
+                    <span>Save PNG</span>
+                  </a>
+                </div>
+              </div>
+
+              {/* Active Nano Banana 3 Tool Action Bar (Erase / Recolor / Finish) */}
+              {nb3Tool === 'erase' && (
+                <div className="mx-6 mt-4 p-3.5 bg-white border border-ms-border flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="text-[11.5px] font-semibold text-ms-crimson flex items-center gap-1.5">
+                      <Icon name="eraser" className="w-4 h-4" />
+                      <span>Paint over object &amp; shadow to erase:</span>
+                    </span>
+                    <label className="flex items-center gap-1.5 text-[11px] text-ms-slate font-mono">
+                      <span>Brush {brushSize}px</span>
+                      <input
+                        type="range"
+                        min="12"
+                        max="90"
+                        value={brushSize}
+                        onChange={(e) => setBrushSize(Number(e.target.value))}
+                        className="w-24 accent-ms-green"
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      value={nb3EditNote}
+                      onChange={(e) => setNb3EditNote(e.target.value)}
+                      placeholder="Optional note (e.g. old floor lamp & cables)"
+                      className="border border-ms-border px-2.5 py-1 text-[12px] w-60 focus:outline-none focus:border-ms-black"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={clearMaskCanvas}
+                      className="px-2.5 py-1.5 text-[11.5px] border border-ms-border hover:border-ms-black text-ms-charcoal"
+                    >
+                      Clear Mask
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNb3Edit('remove')}
+                      disabled={isRunningNb3}
+                      className="px-4 py-1.5 bg-ms-crimson hover:opacity-90 text-white text-[12px] font-medium disabled:opacity-40"
+                    >
+                      {isRunningNb3 ? 'Erasing with NB3...' : 'Remove Object (NB3 Mask)'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {nb3Tool === 'recolor' && (
+                <div className="mx-6 mt-4 p-3.5 bg-white border border-ms-border space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11.5px] font-semibold text-ms-black">M&amp;S Brand HEX Swatches:</span>
+                      {[
+                        { hex: '#004C3F', name: 'M&S Hero Green' },
+                        { hex: '#C9B39B', name: 'Autograph Camel' },
+                        { hex: '#7A3B2E', name: 'Per Una Burgundy' },
+                        { hex: '#EFECE6', name: 'Warm Linen' },
+                        { hex: '#1C4B42', name: 'Goodmove Forest' },
+                        { hex: '#2E2D2B', name: 'Charcoal' },
+                      ].map((sw) => (
+                        <button
+                          key={sw.hex}
+                          type="button"
+                          onClick={() => setNb3RecolorHex(sw.hex)}
+                          title={`${sw.name} (${sw.hex})`}
+                          className={`px-2 py-1 border text-[10.5px] font-mono flex items-center gap-1.5 ${
+                            nb3RecolorHex === sw.hex ? 'border-ms-black bg-ms-stone font-semibold' : 'border-ms-border'
+                          }`}
+                        >
+                          <span className="w-3.5 h-3.5 rounded-full border border-black/15" style={{ backgroundColor: sw.hex }} />
+                          <span>{sw.name}</span>
+                        </button>
+                      ))}
+                      <input
+                        type="color"
+                        value={nb3RecolorHex}
+                        onChange={(e) => setNb3RecolorHex(e.target.value)}
+                        className="w-7 h-7 border border-ms-border cursor-pointer"
+                        title="Custom HEX color"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-ms-border/60">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="text-[11px] text-ms-slate">Paint mask over item OR name target:</span>
+                      <input
+                        type="text"
+                        value={nb3EditNote}
+                        onChange={(e) => setNb3EditNote(e.target.value)}
+                        placeholder="e.g. armchair cushions, back wall"
+                        className="border border-ms-border px-2.5 py-1 text-[12px] w-56 focus:outline-none focus:border-ms-black"
+                      />
+                      <label className="flex items-center gap-1.5 text-[11px] text-ms-slate font-mono">
+                        <span>Brush {brushSize}px</span>
+                        <input
+                          type="range"
+                          min="12"
+                          max="90"
+                          value={brushSize}
+                          onChange={(e) => setBrushSize(Number(e.target.value))}
+                          className="w-20 accent-ms-green"
+                        />
+                      </label>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={clearMaskCanvas}
+                        className="px-2.5 py-1.5 text-[11.5px] border border-ms-border hover:border-ms-black text-ms-charcoal"
+                      >
+                        Clear Mask
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleNb3Edit('recolor')}
+                        disabled={isRunningNb3}
+                        className="px-4 py-1.5 bg-ms-green hover:bg-ms-greenDark text-white text-[12px] font-medium disabled:opacity-40"
+                      >
+                        {isRunningNb3 ? 'Recoloring...' : `Apply ${nb3RecolorHex} (NB3)`}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {nb3Tool === 'finish' && (
+                <div className="mx-6 mt-4 p-3.5 bg-white border border-ms-border flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="text-[11.5px] font-semibold text-ms-black">Nano Banana 3 Production Finishing:</span>
+                    <input
+                      type="text"
+                      value={nb3EditNote}
+                      onChange={(e) => setNb3EditNote(e.target.value)}
+                      placeholder="Subject for transparent cutout (e.g. ceramic lamp)"
+                      className="border border-ms-border px-2.5 py-1 text-[12px] w-64 focus:outline-none focus:border-ms-black"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleNb3Edit('cutout')}
+                      disabled={isRunningNb3}
+                      className="px-3.5 py-1.5 border border-ms-black bg-white hover:bg-ms-stone text-ms-black text-[11.5px] font-medium disabled:opacity-40"
+                    >
+                      {isRunningNb3 ? 'Working...' : 'Extract RGBA PNG Cutout'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNb3Edit('upscale', { upscaleSize: '2K' })}
+                      disabled={isRunningNb3}
+                      className="px-3.5 py-1.5 bg-ms-green hover:bg-ms-greenDark text-white text-[11.5px] font-medium disabled:opacity-40"
+                    >
+                      Direct Upscale 2K
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleNb3Edit('upscale', { upscaleSize: '4K' })}
+                      disabled={isRunningNb3}
+                      className="px-3.5 py-1.5 bg-ms-black hover:bg-ms-charcoal text-white text-[11.5px] font-medium disabled:opacity-40"
+                    >
+                      Direct Upscale 4K
+                    </button>
+                  </div>
+                  {nb3CutoutUrl && (
+                    <div className="w-full pt-3 mt-1 border-t border-ms-border flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-3">
+                        <div
+                          className="w-20 h-20 border border-ms-border p-1 flex items-center justify-center"
+                          style={{
+                            backgroundImage:
+                              'linear-gradient(45deg, #e5e5e5 25%, transparent 25%), linear-gradient(-45deg, #e5e5e5 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e5e5e5 75%), linear-gradient(-45deg, transparent 75%, #e5e5e5 75%)',
+                            backgroundSize: '12px 12px',
+                            backgroundPosition: '0 0, 0 6px, 6px -6px, -6px 0px',
+                          }}
+                        >
+                          <img src={nb3CutoutUrl} alt="RGBA Cutout" className="max-w-full max-h-full object-contain" />
+                        </div>
+                        <div className="text-[12px]">
+                          <div className="font-semibold text-ms-black">Transparent RGBA Cutout Ready</div>
+                          <div className="text-[11px] text-ms-slate">Native Nano Banana 3 alpha PNG — ready for Figma / Bynder DAM</div>
+                        </div>
+                      </div>
+                      <a
+                        href={nb3CutoutUrl}
+                        download={`ms-nb3-cutout-${Date.now()}.png`}
+                        className="px-3 py-1.5 bg-ms-green text-white text-[11.5px] font-medium"
+                      >
+                        Download Transparent PNG
+                      </a>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {!isLiveMode && (
                 <div className="mx-6 mt-4 p-3 bg-ms-goldSoft border border-ms-gold/30 text-ms-charcoal text-[12px] flex flex-wrap items-center justify-between gap-2">
                   <span>
@@ -2690,6 +3090,40 @@ function App() {
                       }}
                       className="block max-h-[540px] max-w-full w-auto h-auto select-none"
                     />
+
+                    {/* Interactive Nano Banana 3 Binary Mask Painting Canvas */}
+                    {(nb3Tool === 'erase' || nb3Tool === 'recolor') && !isRunningNb3 && (
+                      <canvas
+                        ref={maskCanvasRef}
+                        width={roomImgDims.w}
+                        height={roomImgDims.h}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          setIsPaintingMask(true);
+                          paintOnMask(e);
+                        }}
+                        onPointerMove={(e) => {
+                          if (!isPaintingMask) return;
+                          e.stopPropagation();
+                          paintOnMask(e);
+                        }}
+                        onPointerUp={() => setIsPaintingMask(false)}
+                        onPointerLeave={() => setIsPaintingMask(false)}
+                        onClick={(e) => e.stopPropagation()}
+                        className="absolute inset-0 w-full h-full z-30 cursor-crosshair touch-none"
+                      />
+                    )}
+
+                    {/* Nano Banana 3 Edit Loading Overlay */}
+                    {isRunningNb3 && (
+                      <div className="absolute inset-0 bg-ms-black/80 backdrop-blur-sm flex flex-col items-center justify-center text-white p-6 text-center z-40">
+                        <div className="w-10 h-10 border-2 border-white/25 border-t-white rounded-full animate-spin mb-4" />
+                        <div className="editorial-heading text-2xl mb-1">Running Gemini Nano Banana 3</div>
+                        <div className="text-[12px] font-mono text-white/80">
+                          Applying binary mask / precision edit on locations/global...
+                        </div>
+                      </div>
+                    )}
 
                   {/* User-Placed Draggable Color-Coded Target Markers (Pin-to-Place Mode) */}
                   {placementMode === 'pinned' &&
@@ -4044,7 +4478,7 @@ function App() {
                   />
                 </div>
                 <div className="text-[11px] text-ms-slate">
-                  Calls <span className="font-mono">gemini-omni-1.2-flash</span> (Global Interactions API) &amp; <span className="font-mono">gemini-3.1-flash-image</span> directly on your Argolis project.
+                  Calls <span className="font-mono">gemini-omni-1.2-flash</span> (Global Interactions API) &amp; <span className="font-mono">gemini-nano-banana-3</span> (Global) directly on your Argolis project.
                 </div>
               </div>
 

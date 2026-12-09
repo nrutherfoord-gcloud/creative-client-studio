@@ -269,9 +269,9 @@ async function handleApi(req, res, url) {
       defaultGcpRegion: process.env.GOOGLE_CLOUD_REGION || 'europe-west2',
       serverTime: new Date().toISOString(),
       recommendedModels: {
-        promptDirector: 'gemini-2.5-flash',
-        image: ['gemini-3.1-flash-image', 'gemini-3-pro-image', 'gemini-2.5-flash-image'],
-        video: ['veo-3.1-generate-preview', 'veo-3.1-fast-generate-preview', 'veo-3.0-generate-001', 'veo-2.0-generate-001'],
+        promptDirector: 'gemini-3.5-flash',
+        image: ['gemini-nano-banana-3', 'gemini-nano-banana-2.1', 'gemini-3.1-flash-image'],
+        video: ['gemini-omni-1.2-flash', 'gemini-omni-flash-preview'],
       },
     });
   }
@@ -579,7 +579,7 @@ Return STRICT JSON only (no markdown fences) with this exact schema:
     }
     const {
       prompt,
-      model = 'gemini-3.1-flash-image',
+      model = 'gemini-nano-banana-3',
       aspectRatio = '16:9',
       referenceImages = [],
       subBrand = 'M&S Food',
@@ -587,13 +587,15 @@ Return STRICT JSON only (no markdown fences) with this exact schema:
 
     const candidateModels = [
       model,
+      'gemini-nano-banana-3',
+      'gemini-nano-banana-2.1',
       'gemini-3.1-flash-image',
       'gemini-3-pro-image',
       'gemini-2.5-flash-image',
     ].filter((v, i, a) => v && a.indexOf(v) === i);
 
     const parts = [];
-    for (const img of referenceImages.slice(0, 3)) {
+    for (const img of referenceImages.slice(0, 14)) {
       if (img?.base64 && img?.mimeType) {
         parts.push({
           inlineData: {
@@ -617,9 +619,12 @@ Return STRICT JSON only (no markdown fences) with this exact schema:
     const errors = [];
     for (const candidate of candidateModels) {
       try {
+        const isGlobalOnly = candidate.includes('nano-banana') || candidate.includes('image');
         const gcpRegion = getGcpRegion(req, body);
         const endpoint = gcpProject
-          ? `https://${gcpRegion}-aiplatform.googleapis.com/v1/projects/${gcpProject}/locations/${gcpRegion}/publishers/google/models/${candidate}:generateContent`
+          ? isGlobalOnly
+            ? `https://aiplatform.googleapis.com/v1/projects/${gcpProject}/locations/global/publishers/google/models/${candidate}:generateContent`
+            : `https://${gcpRegion}-aiplatform.googleapis.com/v1/projects/${gcpProject}/locations/${gcpRegion}/publishers/google/models/${candidate}:generateContent`
           : `${GEMINI_BASE}/models/${candidate}:generateContent`;
         const headers = gcpProject
           ? { 'Content-Type': 'application/json', Authorization: `Bearer ${await getGcloudToken(req, body)}` }
@@ -635,7 +640,7 @@ Return STRICT JSON only (no markdown fences) with this exact schema:
           errors.push(`${candidate}: ${data?.error?.message || `HTTP ${resp.status}`}`);
           continue;
         }
-        const respParts = data?.candidates?.[0]?.content?.parts || [];
+        const respParts = (data?.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought);
         const imgPart = respParts.find((p) => p.inlineData?.data);
         const textPart = respParts.find((p) => p.text)?.text || '';
 
@@ -1134,8 +1139,10 @@ Return STRICT JSON only (no markdown fences) with this exact schema:
     const packshotPrompt = `Clean luxury e-commerce product packshot photograph for Marks & Spencer Home on a seamless light warm white studio background (#F7F6F3). Subject: ${name} (${category}). ${description || ''}. Photographed from a crisp 3/4 commercial studio angle, sharp focus, soft natural contact shadow, centered on pure studio background. No text, no labels, no logos, no room clutter.`;
 
     const candidateModels = [
-      'gemini-3.1-flash-lite-image',
+      'gemini-nano-banana-3',
       imageModel,
+      'gemini-nano-banana-2.1',
+      'gemini-3.1-flash-lite-image',
       'gemini-2.5-flash-image',
       'gemini-3-pro-image',
       'gemini-3.1-flash-image',
@@ -1243,6 +1250,240 @@ function createVisualPlacementGuide(roomBase64, roomMime, pinnedItems) {
   try { fs.rmSync(outPath, { force: true }); } catch {}
   return null;
 }
+
+function createBinaryPinMask(roomBase64, roomMime, pinnedItems) {
+  const jobId = `${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+  const ext = roomMime?.includes('png') ? 'png' : 'jpg';
+  const inPath = path.join(GENERATED_DIR, `tmp-bmask-in-${jobId}.${ext}`);
+  const outPath = path.join(GENERATED_DIR, `tmp-bmask-out-${jobId}.png`);
+  try {
+    fs.writeFileSync(inPath, Buffer.from(roomBase64, 'base64'));
+    const probe = execFileSync(
+      'ffprobe',
+      ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', inPath],
+      { encoding: 'utf8', timeout: 8000 }
+    ).trim();
+    const [wStr, hStr] = probe.split(',');
+    const imgW = Number(wStr) || 1200;
+    const imgH = Number(hStr) || 896;
+
+    // Pure black canvas of EXACT WxH matching BASE_IMAGE, with white editable boxes dilated for shadows
+    const filters = [];
+    pinnedItems.forEach((item) => {
+      const boxW = Math.round(imgW * 0.22);
+      const boxH = Math.round(imgH * 0.28);
+      const cx = Math.round((item.pin.x / 100) * imgW);
+      const cy = Math.round((item.pin.y / 100) * imgH);
+      const bx = Math.max(0, Math.min(imgW - boxW, Math.round(cx - boxW / 2)));
+      const by = Math.max(0, Math.min(imgH - boxH, Math.round(cy - boxH / 2)));
+      filters.push(`drawbox=x=${bx}:y=${by}:w=${boxW}:h=${boxH}:color=white@1.0:t=fill`);
+    });
+
+    if (filters.length > 0) {
+      execFileSync(
+        'ffmpeg',
+        [
+          '-y',
+          '-f', 'lavfi',
+          '-i', `color=c=black:s=${imgW}x${imgH}:d=1`,
+          '-vf', filters.join(','),
+          '-frames:v', '1',
+          outPath,
+        ],
+        { timeout: 15000 }
+      );
+      if (fs.existsSync(outPath)) {
+        const maskBase64 = fs.readFileSync(outPath).toString('base64');
+        fs.rmSync(inPath, { force: true });
+        fs.rmSync(outPath, { force: true });
+        return { base64: maskBase64, mimeType: 'image/png', imgW, imgH };
+      }
+    }
+  } catch (err) {
+    console.error('Binary pin mask generation fallback:', err.message);
+  }
+  try { fs.rmSync(inPath, { force: true }); } catch {}
+  try { fs.rmSync(outPath, { force: true }); } catch {}
+  return null;
+}
+
+  if (pathname === '/api/nb3-edit' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const apiKey = getApiKey(req, body);
+    const gcpProject = getGcpProject(req, body);
+    if (!apiKey && !gcpProject) {
+      return sendJson(res, 400, { error: 'Connect Argolis GCP Project + Token or Gemini API Key for Nano Banana 3 editing.' });
+    }
+
+    const {
+      operation = 'remove', // 'remove' | 'recolor' | 'cutout' | 'upscale'
+      baseImage = null, // { base64, mimeType } or { url }
+      maskBase64 = null, // exact WxH PNG binary mask (white=edit, black=locked)
+      prompt = '',
+      targetHex = '#004C3F',
+      targetSubject = '',
+      upscaleSize = '2K', // '2K' | '4K'
+      model = 'gemini-nano-banana-3',
+    } = body;
+
+    const loadLocal = (imgObj) => {
+      if (imgObj?.base64 && imgObj?.mimeType) return { base64: imgObj.base64, mimeType: imgObj.mimeType };
+      const rel = (imgObj?.url || imgObj?.image || '').replace(/^\/+/, '').split('?')[0];
+      if (!rel) return null;
+      const full = path.normalize(path.join(PUBLIC_DIR, rel));
+      if (!full.startsWith(PUBLIC_DIR) || !fs.existsSync(full)) return null;
+      const ext = path.extname(full).toLowerCase();
+      return {
+        base64: fs.readFileSync(full).toString('base64'),
+        mimeType: ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg',
+      };
+    };
+
+    const baseData = loadLocal(baseImage);
+    if (!baseData) {
+      return sendJson(res, 400, { error: 'Valid base image required for Nano Banana 3 editing.' });
+    }
+
+    let parts = [];
+    let generationConfig = { responseModalities: ['IMAGE'] };
+    let auditAction = 'NB3_IMAGE_EDIT';
+    let auditDesc = '';
+
+    if (operation === 'remove') {
+      if (maskBase64) {
+        parts = [
+          { inlineData: { mimeType: baseData.mimeType, data: baseData.base64 }, imageMetadata: { referenceType: 'BASE_IMAGE' } },
+          { inlineData: { mimeType: 'image/png', data: maskBase64 }, imageMetadata: { referenceType: 'MASK' } },
+          {
+            text: `Remove ONLY the object(s) inside the white-masked region completely${prompt ? ` (${prompt})` : ''} and seamlessly reconstruct the hidden background surface, wall texture, floorboards, or furniture underneath with natural lighting and shadows. Keep every single pixel outside the white mask 100% identical to the base image.`,
+          },
+        ];
+      } else {
+        parts = [
+          { inlineData: { mimeType: baseData.mimeType, data: baseData.base64 } },
+          {
+            text: `Remove ${prompt || targetSubject || 'the distracting clutter'} cleanly from this room photograph and reconstruct the natural background underneath. Keep all other furniture, walls, windows, and lighting 100% identical.`,
+          },
+        ];
+        generationConfig.thinkingConfig = { thinkingLevel: 'HIGH' };
+      }
+      auditAction = 'NB3_OBJECT_REMOVED';
+      auditDesc = maskBase64 ? `Binary Mask Object Removal (${prompt || 'painted region'})` : `Prompt Object Removal (${prompt || targetSubject})`;
+    } else if (operation === 'recolor') {
+      const hexPrompt = maskBase64
+        ? `Recolor ONLY the surface or object inside the white-masked region to exact HEX color ${targetHex}${prompt ? ` (${prompt})` : ''}. Preserve all realistic material textures, fabric weave, folds, lighting gradients, and cast shadows. Keep every pixel outside the white mask 100% identical.`
+        : `Recolor ONLY ${targetSubject || 'the highlighted accent item'} to exact HEX color ${targetHex}${prompt ? ` (${prompt})` : ''}. Preserve all realistic material textures, lighting, and shadows, and keep the rest of the room 100% identical.`;
+
+      parts = maskBase64
+        ? [
+            { inlineData: { mimeType: baseData.mimeType, data: baseData.base64 }, imageMetadata: { referenceType: 'BASE_IMAGE' } },
+            { inlineData: { mimeType: 'image/png', data: maskBase64 }, imageMetadata: { referenceType: 'MASK' } },
+            { text: hexPrompt },
+          ]
+        : [
+            { inlineData: { mimeType: baseData.mimeType, data: baseData.base64 } },
+            { text: hexPrompt },
+          ];
+      if (!maskBase64) generationConfig.thinkingConfig = { thinkingLevel: 'HIGH' };
+      auditAction = 'NB3_HEX_RECOLOR';
+      auditDesc = `Exact Brand HEX Recolor (${targetHex}) ${maskBase64 ? '• Binary Mask' : '• Prompt Guided'}`;
+    } else if (operation === 'cutout') {
+      parts = [
+        { inlineData: { mimeType: baseData.mimeType, data: baseData.base64 } },
+        {
+          text: `Extract an isolated subject cutout of ${targetSubject || prompt || 'the primary foreground product'} on a fully transparent background with crisp edges and accurate alpha transparency. Do not render any solid backdrop or checkerboard.`,
+        },
+      ];
+      generationConfig = {
+        responseModalities: ['IMAGE'],
+        imageConfig: {
+          background: 'TRANSPARENT',
+        },
+      };
+      auditAction = 'NB3_TRANSPARENT_CUTOUT';
+      auditDesc = `Built-in RGBA Transparent Cutout (${targetSubject || 'Foreground Product'})`;
+    } else if (operation === 'upscale') {
+      parts = [{ inlineData: { mimeType: baseData.mimeType, data: baseData.base64 } }];
+      generationConfig = {
+        responseModalities: ['IMAGE'],
+        imageConfig: {
+          task: 'UPSCALE',
+          imageSize: upscaleSize === '4K' ? '4K' : '2K',
+        },
+      };
+      auditAction = 'NB3_DIRECT_UPSCALE';
+      auditDesc = `Non-Generative Direct Upsampling (${upscaleSize === '4K' ? '4K' : '2K'})`;
+    } else {
+      return sendJson(res, 400, { error: `Unknown Nano Banana 3 operation: ${operation}` });
+    }
+
+    const candidateModels =
+      operation === 'upscale' || operation === 'cutout' || maskBase64
+        ? ['gemini-nano-banana-3']
+        : [model, 'gemini-nano-banana-3', 'gemini-nano-banana-2.1', 'gemini-3.1-flash-image'].filter(
+            (v, i, a) => v && a.indexOf(v) === i
+          );
+
+    const errors = [];
+    for (const candidate of candidateModels) {
+      try {
+        const endpoint = gcpProject
+          ? `https://aiplatform.googleapis.com/v1/projects/${gcpProject}/locations/global/publishers/google/models/${candidate}:generateContent`
+          : `${GEMINI_BASE}/models/${candidate}:generateContent`;
+        const headers = gcpProject
+          ? { 'Content-Type': 'application/json', Authorization: `Bearer ${await getGcloudToken(req, body)}` }
+          : { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey };
+
+        const resp = await fetch(endpoint, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts }],
+            generationConfig,
+          }),
+        });
+        const rawText = await resp.text();
+        let data = {};
+        try { data = JSON.parse(rawText); } catch { data = { raw: rawText }; }
+        if (!resp.ok) {
+          errors.push(`${candidate} (HTTP ${resp.status}): ${data?.error?.message || rawText.slice(0, 260)}`);
+          continue;
+        }
+        const respParts = (data?.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought);
+        const imgPart = respParts.find((p) => p.inlineData?.data);
+        if (!imgPart) {
+          errors.push(`${candidate}: no image returned (finishReason=${data?.candidates?.[0]?.finishReason || 'unknown'})`);
+          continue;
+        }
+        const mime = imgPart.inlineData.mimeType || 'image/png';
+        const ext = mime.includes('jpeg') ? 'jpg' : 'png';
+        const fileName = `ms-nb3-${operation}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.${ext}`;
+        fs.writeFileSync(path.join(GENERATED_DIR, fileName), Buffer.from(imgPart.inlineData.data, 'base64'));
+
+        appendAudit({
+          actor: body.actor || 'neil.rutherfoord@marks-and-spencer.com',
+          role: 'Merchandising Stylist',
+          action: auditAction,
+          resource: `Image Product Studio • ${fileName}`,
+          model: gcpProject ? `vertex:${candidate}` : candidate,
+          governance: `${auditDesc} • SynthID + C2PA`,
+          status: 'SUCCESS',
+        });
+
+        return sendJson(res, 200, {
+          imageUrl: `/generated/${fileName}`,
+          mimeType: mime,
+          modelUsed: candidate,
+          operation,
+          description: auditDesc,
+        });
+      } catch (err) {
+        errors.push(`${candidate}: ${err.message}`);
+      }
+    }
+
+    return sendJson(res, 502, { error: `Nano Banana 3 ${operation} failed — ${errors.join(' | ')}` });
+  }
 
   if (pathname === '/api/preflight-stage' && req.method === 'POST') {
     const body = await readJsonBody(req);
@@ -1469,9 +1710,10 @@ Return STRICT JSON only (no markdown fences):
       roomImage = null, // { base64, mimeType } or { url }
       products = [], // [{ id, name, category, placementHint, base64, mimeType, image }]
       placementMode = 'auto', // 'auto' | 'pinned'
+      strictMaskLock = true, // Use Nano Banana 3 native binary mask (BASE_IMAGE + MASK) to mathematically lock untouched room pixels
       targetPins = {}, // { [productId]: { x, y } }
       styleNote = '',
-      imageModel = 'gemini-3.1-flash-image',
+      imageModel = 'gemini-nano-banana-3',
       directorModel = 'gemini-3.5-flash',
     } = body;
 
@@ -1512,11 +1754,27 @@ Return STRICT JSON only (no markdown fences):
         ? createVisualPlacementGuide(roomData.base64, roomData.mimeType, pinnedItems)
         : null;
 
-    const parts = [
-      { inlineData: { mimeType: roomData.mimeType, data: roomData.base64 } },
-    ];
-    if (visualGuide) {
-      parts.push({ inlineData: { mimeType: visualGuide.mimeType, data: visualGuide.base64 } });
+    const binaryMask =
+      placementMode === 'pinned' && strictMaskLock && pinnedItems.length > 0
+        ? createBinaryPinMask(roomData.base64, roomData.mimeType, pinnedItems)
+        : null;
+
+    // Build Nano Banana 3 parts: if strictMaskLock + binaryMask, tag clean room as BASE_IMAGE and attach exact WxH MASK
+    const parts = [];
+    if (binaryMask) {
+      parts.push({
+        inlineData: { mimeType: roomData.mimeType, data: roomData.base64 },
+        imageMetadata: { referenceType: 'BASE_IMAGE' },
+      });
+      parts.push({
+        inlineData: { mimeType: 'image/png', data: binaryMask.base64 },
+        imageMetadata: { referenceType: 'MASK' },
+      });
+    } else {
+      parts.push({ inlineData: { mimeType: roomData.mimeType, data: roomData.base64 } });
+      if (visualGuide) {
+        parts.push({ inlineData: { mimeType: visualGuide.mimeType, data: visualGuide.base64 } });
+      }
     }
 
     const describeZone = (x, y) => {
@@ -1526,7 +1784,7 @@ Return STRICT JSON only (no markdown fences):
     };
 
     const prodDescriptions = [];
-    let imgCounter = visualGuide ? 3 : 2;
+    let imgCounter = binaryMask ? 3 : visualGuide ? 3 : 2;
     for (let i = 0; i < Math.min(products.length, 6); i++) {
       const prod = products[i];
       const pData = loadLocalAsBase64(prod);
@@ -1535,7 +1793,11 @@ Return STRICT JSON only (no markdown fences):
         parts.push({ inlineData: { mimeType: pData.mimeType, data: pData.base64 } });
       }
       const pinInfo = pinnedItems.find((x) => x.prod.id === prod.id);
-      if (placementMode === 'pinned' && pinInfo && visualGuide) {
+      if (placementMode === 'pinned' && pinInfo && binaryMask) {
+        prodDescriptions.push(
+          `- Product #${i + 1} (${refLabel}): "${prod.name}" (${prod.category || 'Accessory'}) — Place strictly inside the white-masked editable zone at the ${describeZone(pinInfo.pin.x, pinInfo.pin.y)}. Copy the product's exact shape, color, and material from ${refLabel} at natural room scale with soft realistic contact shadows.`
+        );
+      } else if (placementMode === 'pinned' && pinInfo && visualGuide) {
         prodDescriptions.push(
           `- Product #${i + 1} (${refLabel}): "${prod.name}" (${prod.category || 'Accessory'}) — MUST be placed strictly centered inside the ${pinInfo.color.name} target box in Image 2 (${describeZone(pinInfo.pin.x, pinInfo.pin.y)}). Copy the product's exact shape, material, and color from ${refLabel} at natural room scale.`
         );
@@ -1550,9 +1812,9 @@ Return STRICT JSON only (no markdown fences):
       }
     }
 
-    const stagingPrompt = `You are a Marks & Spencer Home precision photorealistic compositing artist.
-- Image 1 is the CLEAN ORIGINAL BASE ROOM photograph.
-${visualGuide ? '- Image 2 is a VISUAL PLACEMENT GUIDE ONLY, showing color-coded target boxes marking the EXACT pixel coordinates where each product must be placed.\n' : ''}- The remaining images are isolated Marks & Spencer catalog product packshots to composite into Image 1.
+    const stagingPrompt = `You are a Marks & Spencer Home precision photorealistic compositing artist using Gemini Nano Banana 3.
+- Image 1 is the CLEAN ORIGINAL BASE ROOM photograph${binaryMask ? ' (BASE_IMAGE)' : ''}.
+${binaryMask ? '- Image 2 is a BINARY MASK (white = editable target placement zones, black = 100% locked original room pixels).\n' : visualGuide ? '- Image 2 is a VISUAL PLACEMENT GUIDE ONLY, showing color-coded target boxes marking the EXACT pixel coordinates where each product must be placed.\n' : ''}- The remaining images are isolated Marks & Spencer catalog product packshots to composite into Image 1.
 
 STRICT ANTI-HALLUCINATION & PRESERVATION RULES:
 1. Preserve 100% of Image 1's architecture, walls, windows, lighting, shadows, flooring, camera angle, AND all existing furniture (sofas, chairs, tables, fireplaces, shelves) UNCHANGED. Do NOT replace, move, remove, or restyle existing furniture.
@@ -1570,20 +1832,36 @@ Output a single crisp, photorealistic editorial photograph of Image 1 with ONLY 
 
     const gcpRegion = getGcpRegion(req, body);
     const candidateImageModels = [
+      'gemini-nano-banana-3',
       imageModel,
+      'gemini-nano-banana-2.1',
       'gemini-3.1-flash-image',
       'gemini-3.1-flash-lite-image',
       'gemini-3-pro-image',
-      'gemini-2.5-flash-image',
     ].filter((v, i, a) => v && a.indexOf(v) === i);
 
     let stagedImgBase64 = null;
     let stagedMime = 'image/png';
     let modelUsed = null;
+    let usedBinaryMask = false;
     const imgErrors = [];
 
     for (const candidate of candidateImageModels) {
       try {
+        const isNb3 = candidate === 'gemini-nano-banana-3';
+        // Binary MASK metadata is supported exclusively on gemini-nano-banana-3; strip if falling back
+        const reqParts = isNb3
+          ? parts
+          : parts
+              .filter((p) => p?.imageMetadata?.referenceType !== 'MASK')
+              .map((p) => (p.imageMetadata ? { inlineData: p.inlineData } : p));
+
+        const genConfig = { responseModalities: ['IMAGE', 'TEXT'] };
+        if (isNb3 && !binaryMask) {
+          genConfig.thinkingConfig = { thinkingLevel: 'HIGH' };
+          genConfig.imageConfig = { imageSize: '2K' };
+        }
+
         const endpoint = gcpProject
           ? `https://aiplatform.googleapis.com/v1/projects/${gcpProject}/locations/global/publishers/google/models/${candidate}:generateContent`
           : `${GEMINI_BASE}/models/${candidate}:generateContent`;
@@ -1595,8 +1873,8 @@ Output a single crisp, photorealistic editorial photograph of Image 1 with ONLY 
           method: 'POST',
           headers,
           body: JSON.stringify({
-            contents: [{ role: 'user', parts }],
-            generationConfig: { responseModalities: ['IMAGE', 'TEXT'] },
+            contents: [{ role: 'user', parts: reqParts }],
+            generationConfig: genConfig,
           }),
         });
         const data = await resp.json();
@@ -1604,7 +1882,7 @@ Output a single crisp, photorealistic editorial photograph of Image 1 with ONLY 
           imgErrors.push(`${candidate}: ${data?.error?.message || `HTTP ${resp.status}`}`);
           continue;
         }
-        const respParts = data?.candidates?.[0]?.content?.parts || [];
+        const respParts = (data?.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought);
         const imgPart = respParts.find((p) => p.inlineData?.data);
         if (!imgPart) {
           imgErrors.push(`${candidate}: no image returned`);
@@ -1613,6 +1891,7 @@ Output a single crisp, photorealistic editorial photograph of Image 1 with ONLY 
         stagedImgBase64 = imgPart.inlineData.data;
         stagedMime = imgPart.inlineData.mimeType || 'image/png';
         modelUsed = candidate;
+        usedBinaryMask = Boolean(isNb3 && binaryMask);
         break;
       } catch (err) {
         imgErrors.push(`${candidate}: ${err.message}`);
@@ -1801,6 +2080,7 @@ Return STRICT JSON only (no markdown fences):
       detectionModelUsed,
       detectionErrors: detectionModelUsed ? [] : detectErrors,
       usedVisualGuide: Boolean(visualGuide),
+      usedBinaryMask,
       audit: qaAudit,
       hotspots,
     });
